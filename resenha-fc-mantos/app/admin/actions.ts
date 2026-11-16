@@ -628,6 +628,83 @@ export async function mudarEstadoDoPedido(form: FormData) {
   revalidatePath("/admin/pagamentos");
 }
 
+/**
+ * Confirma um pedido parado em pendente usando o /payment_check da
+ * InfinitePay — o caminho que a própria documentação deles indica quando
+ * o aviso se perde ("Confirme pelo /payment_check, com o transaction_nsu
+ * e o slug do retorno ou do webhook").
+ *
+ * Isto NÃO é marcar como pago na mão. O vendedor só informa os dois
+ * códigos da venda; quem decide se está pago é o servidor da InfinitePay,
+ * e depois a função do banco, que confere o valor e baixa o estoque numa
+ * transação única. Se a InfinitePay disser que não está pago, o pedido
+ * continua pendente.
+ */
+export async function confirmarPedidoNaInfinitePay(
+  _prev: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  const id = String(form.get("id") ?? "");
+  const transactionNsu = String(form.get("transaction_nsu") ?? "").trim();
+  const slug = String(form.get("slug") ?? "").trim();
+
+  if (!id) return { erro: "Pedido não informado." };
+  if (!transactionNsu || !slug) {
+    return { erro: "Preencha o ID da transação e o código da fatura." };
+  }
+
+  const { temServiceRole } = await import("@/lib/supabase/admin");
+  if (!temServiceRole()) {
+    return { erro: "O servidor está sem a chave do Supabase. Avise o suporte." };
+  }
+
+  // Permissão pela sessão do vendedor: a RLS de orders só devolve linha
+  // para quem é admin. Sem isso, nada acontece.
+  const comSessao = await createClient();
+  const { data: pedido } = await comSessao
+    .from("orders")
+    .select("order_nsu,status")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (!pedido) return { erro: "Pedido não encontrado." };
+
+  const { confirmarEAtualizar } = await import("@/lib/confirmacao");
+  const resultado = await confirmarEAtualizar({
+    orderNsu: String(pedido.order_nsu),
+    transactionNsu,
+    slug,
+  });
+
+  revalidarLoja();
+  revalidatePath(`/admin/pagamentos/${id}`);
+  revalidatePath("/admin/pagamentos");
+  revalidatePath(`/pedido/${id}`);
+
+  if (resultado.aprovado) {
+    return {
+      ok: resultado.jaProcessado
+        ? "Este pedido já estava confirmado."
+        : "Pagamento confirmado na InfinitePay. O pedido virou aprovado e o estoque foi baixado.",
+    };
+  }
+
+  const motivos: Record<string, string> = {
+    nao_confere:
+      "A InfinitePay não reconheceu esses códigos. Confira se copiou o ID da transação e o código da fatura da venda certa.",
+    nao_pago: "A InfinitePay respondeu que essa transação não está paga.",
+    valor_divergente:
+      "O valor pago não bate com o total do pedido. O pedido segue pendente.",
+    erro_no_banco: "Deu erro ao gravar no banco. Tente de novo em instantes.",
+  };
+
+  return {
+    erro:
+      motivos[resultado.motivo ?? ""] ??
+      `Não foi possível confirmar: ${resultado.motivo ?? "motivo desconhecido"}. O pedido segue pendente.`,
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* Cupons                                                              */
 /* ------------------------------------------------------------------ */

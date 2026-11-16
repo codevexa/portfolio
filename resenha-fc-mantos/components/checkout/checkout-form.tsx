@@ -493,7 +493,8 @@ export function CheckoutForm({
 
         <p className="mt-3 text-center text-[12px] leading-relaxed text-ink-soft">
           Você vai para a página segura da InfinitePay para pagar no PIX ou
-          no cartão, e volta para cá no fim.
+          no cartão. Depois de pagar, toque em <strong>Continuar</strong> na
+          tela dela para voltar com o pedido já confirmado.
         </p>
       </aside>
     </div>

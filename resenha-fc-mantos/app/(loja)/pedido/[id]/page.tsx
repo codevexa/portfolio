@@ -5,6 +5,7 @@ import { Section } from "@/components/section";
 import { PageHeader } from "@/components/page-header";
 import { createAdminClient, temServiceRole } from "@/lib/supabase/admin";
 import { confirmarEAtualizar } from "@/lib/confirmacao";
+import { AutoAtualiza } from "@/components/auto-atualiza";
 import { emReais } from "@/lib/orders";
 import { getSettings } from "@/lib/settings";
 import { site, waLink } from "@/lib/site";
@@ -55,7 +56,7 @@ const CENAS: Record<
     etiqueta: "AGUARDANDO PAGAMENTO",
     titulo: "Ainda não recebemos o pagamento",
     texto:
-      "Se você acabou de pagar no PIX, pode levar alguns instantes. Atualize esta página em um minuto. O pedido só é separado depois da confirmação.",
+      "Se você já pagou no PIX, pode levar alguns instantes — esta página se atualiza sozinha, não precisa pagar de novo. Se você fechou a tela da InfinitePay sem clicar em “Continuar”, a confirmação pode demorar um pouco mais; nos chame no WhatsApp com o número do pedido e a gente confere na hora.",
     cor: "text-ink-soft",
   },
   recusado: {
@@ -155,6 +156,7 @@ export default async function PedidoPage({
 
   return (
     <>
+      {pedido.status === "pendente" && <AutoAtualiza />}
       <PageHeader title="Seu pedido" subtitle={`Nº ${pedido.order_nsu}`} />
       <Section className="py-10">
         <div className="mx-auto max-w-2xl space-y-5">

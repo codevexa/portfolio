@@ -6,6 +6,7 @@ import { site } from "@/lib/site";
 import { getTexts } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { mudarEstadoDoPedido } from "@/app/admin/actions";
+import { ConfirmarPagamento } from "@/components/admin/confirmar-pagamento";
 
 export const dynamic = "force-dynamic";
 
@@ -151,6 +152,10 @@ export default async function DetalheDoPedido({
             </ul>
           )}
         </section>
+
+        {String(p.status) === "pendente" && (
+          <ConfirmarPagamento id={String(p.id)} />
+        )}
 
         <section className="rounded-2xl border border-line bg-white p-5">
           <h2 className="mb-1 text-[13px] font-bold tracking-[0.1em] text-ink-soft">

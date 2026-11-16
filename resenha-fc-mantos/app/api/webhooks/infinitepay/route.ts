@@ -15,13 +15,23 @@ export const dynamic = "force-dynamic";
  * Então aqui: grava o evento (auditoria), responde rápido, e só muda o
  * pedido depois de confirmar no /payment_check. Avisos repetidos são
  * barrados por índice único, tanto no evento quanto no pagamento.
+ *
+ * Regra que nasceu do pedido que ficou pendente: TODA batida nesta rota
+ * é gravada em payment_events, inclusive a que chega com um corpo que
+ * não dá para ler. Sem isso não há como provar depois se a InfinitePay
+ * chamou ou não — e foi exatamente essa dúvida que custou o diagnóstico.
  */
 export async function POST(req: Request) {
-  let payload: unknown;
+  // Lê o corpo cru primeiro: se não for JSON, a batida ainda assim é
+  // registrada. Antes esta rota devolvia 400 e não guardava nada.
+  const cru = await req.text().catch(() => "");
+
+  let payload: unknown = null;
+  let deuParaLer = true;
   try {
-    payload = await req.json();
+    payload = JSON.parse(cru);
   } catch {
-    return NextResponse.json({ erro: "corpo inválido" }, { status: 400 });
+    deuParaLer = false;
   }
 
   if (!temServiceRole()) {
@@ -30,8 +40,27 @@ export async function POST(req: Request) {
     return NextResponse.json({ erro: "servidor não configurado" }, { status: 500 });
   }
 
-  const aviso = lerAviso(payload);
   const supabase = createAdminClient();
+
+  if (!deuParaLer) {
+    // Corpo ilegível: grava como recebido e responde 200. Devolver erro
+    // faria a InfinitePay reenviar para sempre um aviso que não melhora.
+    await supabase.from("payment_events").insert({
+      order_id: null,
+      event_type: "corpo_ilegivel",
+      event_key: `corpo_ilegivel:${Date.now()}`,
+      payload: {
+        content_type: req.headers.get("content-type"),
+        corpo: cru.slice(0, 2000),
+      },
+      processed: true,
+      result: "corpo não era JSON",
+    });
+    console.error("[webhook] corpo ilegível:", cru.slice(0, 300));
+    return NextResponse.json({ ok: true, ignorado: "corpo ilegível" });
+  }
+
+  const aviso = lerAviso(payload);
 
   // O tipo do evento pode vir no corpo; quando não vier, o que importa é
   // se a transação está paga, e quem decide isso é o /payment_check.
@@ -40,7 +69,13 @@ export async function POST(req: Request) {
       ? String((payload as Record<string, unknown>).event)
       : "paid";
 
-  const chave = `${tipo}:${aviso.transaction_nsu ?? aviso.invoice_slug ?? "sem-id"}`;
+  // Com transação identificada a chave é fixa, e aviso repetido não entra
+  // duas vezes. Sem identificação não há o que repetir: a chave vira única
+  // por batida, para nenhuma chamada ficar invisível no histórico.
+  const identificador = aviso.transaction_nsu ?? aviso.invoice_slug;
+  const chave = identificador
+    ? `${tipo}:${identificador}`
+    : `${tipo}:sem-id:${Date.now()}`;
 
   const { data: pedido } = aviso.order_nsu
     ? await supabase
