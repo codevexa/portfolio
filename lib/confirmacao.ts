@@ -90,6 +90,30 @@ export function statusDoEvento(evento: string): string | null {
 
 /** Lê o que importa do corpo do aviso, sem confiar em nada dele. */
 export function lerAviso(payload: unknown): AvisoWebhook {
+  const direto = lerCamposDoAviso(payload);
+  if (direto.order_nsu || direto.transaction_nsu || direto.invoice_slug) {
+    return direto;
+  }
+
+  // A documentação mostra o corpo do webhook com os campos na raiz, e é
+  // assim que ele é lido acima. Mas se um dia o aviso chegar embrulhado
+  // num objeto, o pedido não pode ficar pendente por causa disso: aqui
+  // procura-se UM nível abaixo, pelos MESMOS campos documentados. Nenhum
+  // nome novo é inventado nem adivinhado.
+  if (payload && typeof payload === "object") {
+    for (const valor of Object.values(payload as Record<string, unknown>)) {
+      if (!valor || typeof valor !== "object" || Array.isArray(valor)) continue;
+      const dentro = lerCamposDoAviso(valor);
+      if (dentro.order_nsu || dentro.transaction_nsu || dentro.invoice_slug) {
+        return dentro;
+      }
+    }
+  }
+
+  return direto;
+}
+
+function lerCamposDoAviso(payload: unknown): AvisoWebhook {
   if (!payload || typeof payload !== "object") return {};
   const p = payload as Record<string, unknown>;
   const texto = (v: unknown) => (typeof v === "string" && v ? v : undefined);
